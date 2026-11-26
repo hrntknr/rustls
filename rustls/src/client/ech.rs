@@ -1120,6 +1120,8 @@ mod tests {
                     supported_versions: Some(SupportedProtocolVersions {
                         tls13: true,
                         tls12: false,
+                        #[cfg(feature = "impersonate")]
+                        grease: None,
                     }),
                     ..Default::default()
                 }),
