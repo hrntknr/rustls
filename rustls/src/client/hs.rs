@@ -27,6 +27,8 @@ use crate::enums::{
 };
 #[cfg(feature = "impersonate")]
 use crate::client::RawExtensionBody;
+#[cfg(feature = "impersonate")]
+use crate::enums::SignatureScheme;
 use crate::error::{Error, PeerIncompatible, PeerMisbehaved};
 use crate::hash_hs::HandshakeHashBuffer;
 use crate::log::{debug, trace};
@@ -270,7 +272,11 @@ fn emit_client_hello_for_retry(
                 versions.grease = Some(grease_value(rng));
             }
         }
-        exts.signature_schemes = Some(profile.signature_schemes.clone());
+        let mut schemes = profile.signature_schemes.clone();
+        if profile.grease.signature_schemes {
+            schemes.insert(0, SignatureScheme::Unknown(grease_value(rng)));
+        }
+        exts.signature_schemes = Some(schemes);
         if profile.renegotiation_info_extension {
             exts.renegotiation_info = Some(PayloadU8::new(Vec::new()));
         }

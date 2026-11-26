@@ -1156,6 +1156,8 @@ pub struct GreasePlacement {
     pub named_groups: bool,
     /// First entry of the key share list.
     pub key_shares: bool,
+    /// First entry of the signature scheme list.
+    pub signature_schemes: bool,
     /// GREASE extensions as the first and last extensions.
     pub bracket_extensions: bool,
 }
