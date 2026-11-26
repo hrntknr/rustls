@@ -187,7 +187,7 @@ impl ConfigBuilder<ClientConfig, WantsClientCert> {
             ech_mode: self.state.client_ech_mode,
             send_ticket_request: None,
             #[cfg(feature = "impersonate")]
-            impersonate_chrome_hello: false,
+            impersonate_profile: None,
         }
     }
 }
