@@ -8,17 +8,20 @@ that do not look like a browser's.
 
 The feature adds no dependencies. With the feature disabled, the
 crate's public API and wire behavior are the same as upstream
-0.23.46. With it enabled, `ClientConfig` gains a public
-`impersonate_chrome_hello` flag. When the flag is set, the
-ClientHello carries GREASE values in the cipher suite list,
-supported versions, named groups and key shares, a GREASE
-extension at both ends of the extension list with the remaining
-extensions shuffled, Chrome's signature schemes in Chrome's
-order, raw SCT, ALPS and GREASE ECH extensions, and a
-renegotiation_info extension in place of the renegotiation SCSV.
-The shaping takes effect only when the configured crypto provider
-offers Chrome's cipher suites and key exchange groups;
-cfscraper supplies those from its own provider configuration.
+0.23.46. With it enabled, `ClientConfig` gains an
+`impersonate_profile` field. The caller supplies a
+`ClientHelloProfile`: plain data describing one browser's
+ClientHello -- its signature schemes in order, the raw extensions
+to inject (empty, fixed bytes, or a GREASE ECH body), where
+GREASE values go, and whether a renegotiation_info extension
+replaces the renegotiation SCSV. The fork holds only the shaping
+mechanism (GREASE value generation, per-connection extension
+shuffling bracketed by GREASE extensions, raw extension
+encoding); everything that changes between browser versions is
+profile data owned by the caller. The cipher suites and key
+exchange groups a profile assumes must be offered by the
+configured crypto provider; cfscraper supplies those, and the
+Chrome profile itself, from its own configuration.
 
 Two internal fields on `ClientExtensions` (`grease_extensions`
 and `raw_extensions`) exist in both configurations. They stay

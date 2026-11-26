@@ -216,15 +216,14 @@ pub struct ClientConfig {
     /// does nothing.
     pub key_log: Arc<dyn KeyLog>,
 
-    /// Shape the ClientHello like Chrome's (GREASE values, Chrome's
-    /// extension set, no renegotiation SCSV) for TLS fingerprint
-    /// impersonation.  Only takes effect when the configured
-    /// [`CryptoProvider`] also offers Chrome's cipher suites and key
-    /// exchange groups.
+    /// Shape the ClientHello after the given browser profile for
+    /// TLS fingerprint impersonation.  The profile is plain data;
+    /// the cipher suites and key exchange groups it assumes must
+    /// be offered by the configured [`CryptoProvider`].
     ///
     /// [`CryptoProvider`]: crate::crypto::CryptoProvider
     #[cfg(feature = "impersonate")]
-    pub impersonate_chrome_hello: bool,
+    pub impersonate_profile: Option<ClientHelloProfile>,
 
     /// Allows traffic secrets to be extracted after the handshake,
     /// e.g. for kTLS setup.
@@ -1097,3 +1096,66 @@ impl ClientConnectionData {
 }
 
 impl crate::conn::SideData for ClientConnectionData {}
+
+/// impersonate feature: the data side of ClientHello shaping.
+///
+/// A profile describes one browser's ClientHello.  Everything in
+/// here is data a caller supplies per browser version; the shaping
+/// mechanism (GREASE value generation, per-connection extension
+/// shuffling, raw extension encoding) lives in the handshake code.
+#[cfg(feature = "impersonate")]
+#[derive(Debug, Clone)]
+pub struct ClientHelloProfile {
+    /// Signature schemes to offer, in the browser's order.
+    pub signature_schemes: Vec<SignatureScheme>,
+    /// Raw extensions to merge into the shuffled extension list.
+    pub raw_extensions: Vec<RawExtension>,
+    /// Where GREASE values are inserted.
+    pub grease: GreasePlacement,
+    /// Send a renegotiation_info extension instead of the
+    /// renegotiation SCSV cipher suite value.
+    pub renegotiation_info_extension: bool,
+}
+
+/// impersonate feature: one raw extension of a [`ClientHelloProfile`].
+#[cfg(feature = "impersonate")]
+#[derive(Debug, Clone)]
+pub struct RawExtension {
+    /// Extension type value.
+    pub extension_type: u16,
+    /// How the extension body is produced.
+    pub body: RawExtensionBody,
+}
+
+/// impersonate feature: how a raw extension body is produced.
+#[cfg(feature = "impersonate")]
+#[derive(Debug, Clone)]
+pub enum RawExtensionBody {
+    /// Empty body.
+    Empty,
+    /// Fixed body bytes.
+    Fixed(Vec<u8>),
+    /// A GREASE ECH body (draft-ietf-tls-esni) whose payload length
+    /// is drawn per connection from the given range.
+    EchGrease {
+        /// Payload length range, per connection.
+        payload_len: core::ops::Range<usize>,
+    },
+}
+
+/// impersonate feature: where a [`ClientHelloProfile`] wants
+/// GREASE values (RFC 8701) inserted.
+#[cfg(feature = "impersonate")]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GreasePlacement {
+    /// First entry of the cipher suite list.
+    pub cipher_suites: bool,
+    /// First entry of the supported_versions extension.
+    pub supported_versions: bool,
+    /// First entry of the supported groups extension.
+    pub named_groups: bool,
+    /// First entry of the key share list.
+    pub key_shares: bool,
+    /// GREASE extensions as the first and last extensions.
+    pub bracket_extensions: bool,
+}

@@ -597,6 +597,8 @@ pub mod client {
         ClientConfig, ClientConnectionData, ClientSessionStore, EarlyDataError, ResolvesClientCert,
         Resumption, TicketRequest, Tls12Resumption, UnbufferedClientConnection,
     };
+    #[cfg(feature = "impersonate")]
+    pub use client_conn::{ClientHelloProfile, GreasePlacement, RawExtension, RawExtensionBody};
     #[cfg(feature = "std")]
     pub use client_conn::{ClientConnection, WriteEarlyData};
     pub use ech::{EchConfig, EchGreaseConfig, EchMode, EchStatus};
