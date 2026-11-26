@@ -186,6 +186,8 @@ impl ConfigBuilder<ClientConfig, WantsClientCert> {
             cert_decompressors: compress::default_cert_decompressors().to_vec(),
             ech_mode: self.state.client_ech_mode,
             send_ticket_request: None,
+            #[cfg(feature = "impersonate")]
+            impersonate_chrome_hello: false,
         }
     }
 }

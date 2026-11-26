@@ -216,6 +216,16 @@ pub struct ClientConfig {
     /// does nothing.
     pub key_log: Arc<dyn KeyLog>,
 
+    /// Shape the ClientHello like Chrome's (GREASE values, Chrome's
+    /// extension set, no renegotiation SCSV) for TLS fingerprint
+    /// impersonation.  Only takes effect when the configured
+    /// [`CryptoProvider`] also offers Chrome's cipher suites and key
+    /// exchange groups.
+    ///
+    /// [`CryptoProvider`]: crate::crypto::CryptoProvider
+    #[cfg(feature = "impersonate")]
+    pub impersonate_chrome_hello: bool,
+
     /// Allows traffic secrets to be extracted after the handshake,
     /// e.g. for kTLS setup.
     pub enable_secret_extraction: bool,

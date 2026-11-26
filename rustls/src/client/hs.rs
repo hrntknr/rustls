@@ -20,14 +20,22 @@ use crate::client::{ClientConfig, EchMode, EchStatus, tls13};
 use crate::common_state::{CommonState, HandshakeKind, KxState, State};
 use crate::conn::ConnectionRandoms;
 use crate::crypto::{ActiveKeyExchange, KeyExchangeAlgorithm};
+#[cfg(feature = "impersonate")]
+use crate::crypto::SecureRandom;
 use crate::enums::{
     AlertDescription, CertificateType, CipherSuite, ContentType, HandshakeType, ProtocolVersion,
 };
+#[cfg(feature = "impersonate")]
+use crate::enums::SignatureScheme;
 use crate::error::{Error, PeerIncompatible, PeerMisbehaved};
 use crate::hash_hs::HandshakeHashBuffer;
 use crate::log::{debug, trace};
 use crate::msgs::base::Payload;
+#[cfg(feature = "impersonate")]
+use crate::msgs::base::PayloadU8;
 use crate::msgs::enums::{Compression, ExtensionType};
+#[cfg(feature = "impersonate")]
+use crate::msgs::enums::NamedGroup;
 use crate::msgs::handshake::{
     CertificateStatusRequest, ClientExtensions, ClientExtensionsInput, ClientHelloPayload,
     ClientSessionTicket, ClientTicketRequest, EncryptedClientHello, HandshakeMessagePayload,
@@ -207,6 +215,8 @@ fn emit_client_hello_for_retry(
         tls12: config.supports_version(ProtocolVersion::TLSv1_2, cx.common.protocol)
             && !forbids_tls12,
         tls13: config.supports_version(ProtocolVersion::TLSv1_3, cx.common.protocol),
+        #[cfg(feature = "impersonate")]
+        grease: None,
     };
 
     // should be unreachable thanks to config builder
@@ -244,6 +254,38 @@ fn emit_client_hello_for_retry(
         if let Some(schemes) = &mut exts.signature_schemes {
             schemes.retain(|scheme| scheme.algorithm().is_some());
         }
+    }
+
+    // impersonate feature: Chrome ClientHello shaping.
+    #[cfg(feature = "impersonate")]
+    if config.impersonate_chrome_hello {
+        let rng = config.provider.secure_random;
+        if let Some(groups) = &mut exts.named_groups {
+            groups.insert(0, NamedGroup::Unknown(grease_value(rng)));
+        }
+        if let Some(versions) = &mut exts.supported_versions {
+            versions.grease = Some(grease_value(rng));
+        }
+        exts.signature_schemes = Some(vec![
+            SignatureScheme::ECDSA_NISTP256_SHA256,
+            SignatureScheme::RSA_PSS_SHA256,
+            SignatureScheme::RSA_PKCS1_SHA256,
+            SignatureScheme::ECDSA_NISTP384_SHA384,
+            SignatureScheme::RSA_PSS_SHA384,
+            SignatureScheme::RSA_PKCS1_SHA384,
+            SignatureScheme::RSA_PSS_SHA512,
+            SignatureScheme::RSA_PKCS1_SHA512,
+        ]);
+        exts.renegotiation_info = Some(PayloadU8::new(Vec::new()));
+        exts.grease_extensions = Some((grease_value(rng), grease_value(rng)));
+        exts.raw_extensions = vec![
+            // signed_certificate_timestamp: empty body
+            (18, Vec::new()),
+            // application_settings (ALPS): protocol list ["h2"]
+            (17513, vec![0, 3, 2, b'h', b'2']),
+            // encrypted_client_hello: GREASE payload
+            (65037, ech_grease_payload(rng)),
+        ];
     }
 
     match extra_exts.transport_parameters.clone() {
@@ -311,6 +353,16 @@ fn emit_client_hello_for_retry(
             }
         }
 
+        #[cfg(feature = "impersonate")]
+        if config.impersonate_chrome_hello {
+            shares.insert(
+                0,
+                KeyShareEntry::new(
+                    NamedGroup::Unknown(grease_value(config.provider.secure_random)),
+                    vec![0],
+                ),
+            );
+        }
         exts.key_shares = Some(shares);
     }
 
@@ -388,9 +440,22 @@ fn emit_client_hello_for_retry(
         })
         .collect();
 
-    if supported_versions.tls12 {
+    #[cfg(feature = "impersonate")]
+    let impersonate_chrome_hello = config.impersonate_chrome_hello;
+    #[cfg(not(feature = "impersonate"))]
+    let impersonate_chrome_hello = false;
+
+    if supported_versions.tls12 && !impersonate_chrome_hello {
         // We don't do renegotiation at all, in fact.
         cipher_suites.push(CipherSuite::TLS_EMPTY_RENEGOTIATION_INFO_SCSV);
+    }
+
+    #[cfg(feature = "impersonate")]
+    if config.impersonate_chrome_hello {
+        cipher_suites.insert(
+            0,
+            CipherSuite::Unknown(grease_value(config.provider.secure_random)),
+        );
     }
 
     let mut chp_payload = ClientHelloPayload {
@@ -1202,4 +1267,36 @@ impl Deref for ClientSessionValue {
     fn deref(&self) -> &Self::Target {
         self.common()
     }
+}
+
+/// impersonate feature: a random GREASE value (RFC 8701).
+#[cfg(feature = "impersonate")]
+fn grease_value(rng: &dyn SecureRandom) -> u16 {
+    let mut buf = [0u8; 1];
+    let _ = rng.fill(&mut buf);
+    0x0a0a + 0x1010 * u16::from(buf[0] % 16)
+}
+
+/// impersonate feature: a structurally valid GREASE ECH
+/// extension body (draft-ietf-tls-esni), mirroring BoringSSL's
+/// GREASE ECH.  Servers must ignore its contents.
+#[cfg(feature = "impersonate")]
+fn ech_grease_payload(rng: &dyn SecureRandom) -> Vec<u8> {
+    let mut seed = [0u8; 2];
+    let _ = rng.fill(&mut seed);
+    let mut out = vec![0x00, 0x00, 0x01, 0x00, 0x01, seed[0], 0x00, 0x20];
+    let mut enc = [0u8; 32];
+    let _ = rng.fill(&mut enc);
+    out.extend_from_slice(&enc);
+    let payload_len = 120 + usize::from(seed[1]) % 120;
+    out.extend_from_slice(&(payload_len as u16).to_be_bytes());
+    let mut written = 0;
+    while written < payload_len {
+        let mut chunk = [0u8; 32];
+        let _ = rng.fill(&mut chunk);
+        let take = core::cmp::min(32, payload_len - written);
+        out.extend_from_slice(&chunk[..take]);
+        written += take;
+    }
+    out
 }
