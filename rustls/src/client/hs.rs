@@ -209,6 +209,11 @@ fn emit_client_hello_for_retry(
     mut ech_state: Option<EchState>,
 ) -> NextStateOrError<'static> {
     let config = &input.config;
+    #[cfg(feature = "impersonate")]
+    let grease = config
+        .impersonate_profile
+        .as_ref()
+        .map(|_| grease_value(config.provider.secure_random));
     // Defense in depth: the ECH state should be None if ECH is disabled based on config
     // builder semantics.
     let forbids_tls12 = cx.common.is_quic() || ech_state.is_some();
@@ -262,26 +267,27 @@ fn emit_client_hello_for_retry(
     #[cfg(feature = "impersonate")]
     if let Some(profile) = &config.impersonate_profile {
         let rng = config.provider.secure_random;
+        let grease = grease.expect("profile is present");
         if profile.grease.named_groups {
             if let Some(groups) = &mut exts.named_groups {
-                groups.insert(0, NamedGroup::Unknown(grease_value(rng)));
+                groups.insert(0, NamedGroup::Unknown(grease));
             }
         }
         if profile.grease.supported_versions {
             if let Some(versions) = &mut exts.supported_versions {
-                versions.grease = Some(grease_value(rng));
+                versions.grease = Some(grease);
             }
         }
         let mut schemes = profile.signature_schemes.clone();
         if profile.grease.signature_schemes {
-            schemes.insert(0, SignatureScheme::Unknown(grease_value(rng)));
+            schemes.insert(0, SignatureScheme::Unknown(grease));
         }
         exts.signature_schemes = Some(schemes);
         if profile.renegotiation_info_extension {
             exts.renegotiation_info = Some(PayloadU8::new(Vec::new()));
         }
         if profile.grease.bracket_extensions {
-            exts.grease_extensions = Some((grease_value(rng), grease_value(rng)));
+            exts.grease_extensions = Some((grease, grease));
         }
         exts.raw_extensions = profile
             .raw_extensions
@@ -360,7 +366,7 @@ fn emit_client_hello_for_retry(
             shares.insert(
                 0,
                 KeyShareEntry::new(
-                    NamedGroup::Unknown(grease_value(config.provider.secure_random)),
+                    NamedGroup::Unknown(grease.expect("profile is present")),
                     vec![0],
                 ),
             );
@@ -459,10 +465,7 @@ fn emit_client_hello_for_retry(
     #[cfg(feature = "impersonate")]
     if let Some(profile) = &config.impersonate_profile {
         if profile.grease.cipher_suites {
-            cipher_suites.insert(
-                0,
-                CipherSuite::Unknown(grease_value(config.provider.secure_random)),
-            );
+            cipher_suites.insert(0, CipherSuite::Unknown(grease.expect("profile is present")));
         }
     }
 
