@@ -1002,6 +1002,16 @@ extension_struct! {
         /// merge into the shuffled extension list, for Chrome
         /// impersonation (SCT, ALPS, GREASE ECH, ...).
         pub(crate) raw_extensions: Vec<(u16, Vec<u8>)>,
+
+        /// impersonate feature: exact extension order (type
+        /// values) to emit when a profile fixes the order.
+        /// Empty disables the ordered encoding path in
+        /// `Codec::encode`.
+        pub(crate) extension_order: Vec<u16>,
+
+        /// impersonate feature: pad the ClientHello handshake
+        /// message to 512 bytes via the padding extension.
+        pub(crate) pad_hello: bool,
     }
 }
 
@@ -1036,6 +1046,8 @@ impl ClientExtensions<'_> {
             contiguous_extensions,
             grease_extensions,
             raw_extensions,
+            extension_order,
+            pad_hello,
         } = self;
         ClientExtensions {
             server_name: server_name.map(|x| x.into_owned()),
@@ -1066,6 +1078,8 @@ impl ClientExtensions<'_> {
             contiguous_extensions,
             grease_extensions,
             raw_extensions,
+            extension_order,
+            pad_hello,
         }
     }
 
@@ -1125,6 +1139,75 @@ impl ClientExtensions<'_> {
 
 impl<'a> Codec<'a> for ClientExtensions<'a> {
     fn encode(&self, bytes: &mut Vec<u8>) {
+        // impersonate feature: fixed-order encoding, for profiles
+        // whose ClientHello extension order does not vary (for
+        // example BoringSSL's).  A listed padding extension is
+        // sized so the whole handshake message comes to 512
+        // bytes.  Falls back to the stock encoding whenever ECH
+        // or PSK extensions are in play (their position is
+        // prescribed by the standard).
+        #[cfg(feature = "impersonate")]
+        if !self.extension_order.is_empty()
+            && self.encrypted_client_hello.is_none()
+            && self.preshared_key_offer.is_none()
+        {
+            let used = self.collect_used();
+            let body = LengthPrefixedBuffer::new(ListLength::U16, bytes);
+            let mut emitted: Vec<u16> = Vec::new();
+            for &typ in &self.extension_order {
+                if typ == u16::from(ExtensionType::Padding) && self.pad_hello {
+                    let len = 512usize.saturating_sub(body.buf.len() + 4);
+                    if len > 0 {
+                        body.buf
+                            .extend_from_slice(&typ.to_be_bytes());
+                        body.buf
+                            .extend_from_slice(&(len as u16).to_be_bytes());
+                        body.buf.resize(body.buf.len() + len, 0);
+                    }
+                    emitted.push(typ);
+                    continue;
+                }
+                if let Some(&et) = used
+                    .iter()
+                    .find(|et| u16::from(**et) == typ)
+                {
+                    self.encode_one(et, body.buf);
+                    emitted.push(typ);
+                    continue;
+                }
+                if let Some((_, payload)) = self
+                    .raw_extensions
+                    .iter()
+                    .find(|(t, _)| *t == typ)
+                {
+                    body.buf
+                        .extend_from_slice(&typ.to_be_bytes());
+                    body.buf
+                        .extend_from_slice(&(payload.len() as u16).to_be_bytes());
+                    body.buf.extend_from_slice(payload);
+                    emitted.push(typ);
+                }
+            }
+            for et in used {
+                let typ = u16::from(et);
+                if !emitted.contains(&typ) {
+                    self.encode_one(et, body.buf);
+                    emitted.push(typ);
+                }
+            }
+            for (typ, payload) in &self.raw_extensions {
+                if !emitted.contains(typ) {
+                    body.buf
+                        .extend_from_slice(&typ.to_be_bytes());
+                    body.buf
+                        .extend_from_slice(&(payload.len() as u16).to_be_bytes());
+                    body.buf.extend_from_slice(payload);
+                    emitted.push(*typ);
+                }
+            }
+            return;
+        }
+
         // impersonate feature: Chrome impersonation encoding.
         // A GREASE extension sits at a random position in a uniformly
         // shuffled list of the typed extensions plus any raw extensions.  Falls back to
@@ -1160,8 +1243,8 @@ impl<'a> Codec<'a> for ClientExtensions<'a> {
             let mut grease_tlv = Vec::new();
             grease_tlv.extend_from_slice(&grease.to_be_bytes());
             grease_tlv.extend_from_slice(&[0, 0]);
-            let pos = (low_quality_integer_hash(self.order_seed as u32) as usize)
-                % (tlvs.len() + 1);
+            let pos =
+                (low_quality_integer_hash(self.order_seed as u32) as usize) % (tlvs.len() + 1);
             tlvs.insert(pos, (grease, grease_tlv));
             let body = LengthPrefixedBuffer::new(ListLength::U16, bytes);
             for (_, buf) in &tlvs {

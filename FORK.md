@@ -13,12 +13,15 @@ gains an `impersonate_profile` field. The caller supplies a
 `ClientHelloProfile`: plain data describing one browser's
 ClientHello -- its signature schemes in order, the raw extensions
 to inject (empty, fixed bytes, or a GREASE ECH body), where
-GREASE values go, and whether a renegotiation_info extension
-replaces the renegotiation SCSV. The fork holds only the shaping
+GREASE values go, whether a renegotiation_info extension
+replaces the renegotiation SCSV, an optional fixed extension
+order, and optional padding of the handshake message to 512
+bytes. The fork holds only the shaping
 mechanism (GREASE value generation, per-connection extension
-shuffling with one GREASE extension at a random position, raw extension
-encoding); everything that changes between browser versions is
-profile data owned by the caller. The cipher suites and key
+shuffling with one GREASE extension at a random position, raw
+extension encoding, fixed-order encoding, hello padding);
+everything that changes between browser versions is profile
+data owned by the caller. The cipher suites and key
 exchange groups a profile assumes must be offered by the
 configured crypto provider; cfscraper supplies those, and the
 Chrome profile itself, from its own configuration.

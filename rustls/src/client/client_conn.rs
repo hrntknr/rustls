@@ -1115,6 +1115,19 @@ pub struct ClientHelloProfile {
     /// Send a renegotiation_info extension instead of the
     /// renegotiation SCSV cipher suite value.
     pub renegotiation_info_extension: bool,
+    /// Emit extensions in exactly this order (extension type
+    /// values) instead of the shuffled or stock order, for
+    /// profiles whose ClientHello order is fixed. Empty means no
+    /// fixed order. A type naming a raw extension emits that;
+    /// extensions in use but missing from the list are appended
+    /// after it, as are raw extensions missing from it.
+    pub extension_order: Vec<u16>,
+    /// Pad the ClientHello handshake message to 512 bytes with
+    /// a padding extension (type 21, listed in
+    /// `extension_order`), as BoringSSL does. The padding
+    /// extension is omitted when the message is already at
+    /// least 512 bytes.
+    pub pad_hello: bool,
 }
 
 /// impersonate feature: one raw extension of a [`ClientHelloProfile`].

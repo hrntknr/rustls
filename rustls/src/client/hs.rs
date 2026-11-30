@@ -294,6 +294,8 @@ fn emit_client_hello_for_retry(
             .iter()
             .map(|ext| (ext.extension_type, raw_extension_body(&ext.body, rng)))
             .collect();
+        exts.extension_order = profile.extension_order.clone();
+        exts.pad_hello = profile.pad_hello;
     }
 
     match extra_exts.transport_parameters.clone() {
