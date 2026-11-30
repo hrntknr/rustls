@@ -1141,9 +1141,9 @@ impl<'a> Codec<'a> for ClientExtensions<'a> {
     fn encode(&self, bytes: &mut Vec<u8>) {
         // impersonate feature: fixed-order encoding, for profiles
         // whose ClientHello extension order does not vary (for
-        // example BoringSSL's).  A listed padding extension is
-        // sized so the whole handshake message comes to 512
-        // bytes.  Falls back to the stock encoding whenever ECH
+        // example BoringSSL's).  A listed padding extension goes
+        // last, sized so the whole handshake message comes to
+        // 512 bytes.  Falls back to the stock encoding whenever ECH
         // or PSK extensions are in play (their position is
         // prescribed by the standard).
         #[cfg(feature = "impersonate")]
