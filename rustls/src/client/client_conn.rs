@@ -1158,6 +1158,6 @@ pub struct GreasePlacement {
     pub key_shares: bool,
     /// First entry of the signature scheme list.
     pub signature_schemes: bool,
-    /// GREASE extensions as the first and last extensions.
-    pub bracket_extensions: bool,
+    /// One GREASE extension at a random position in the extension list.
+    pub extensions: bool,
 }

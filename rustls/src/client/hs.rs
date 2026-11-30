@@ -286,8 +286,8 @@ fn emit_client_hello_for_retry(
         if profile.renegotiation_info_extension {
             exts.renegotiation_info = Some(PayloadU8::new(Vec::new()));
         }
-        if profile.grease.bracket_extensions {
-            exts.grease_extensions = Some((grease, grease));
+        if profile.grease.extensions {
+            exts.grease_extensions = Some(grease);
         }
         exts.raw_extensions = profile
             .raw_extensions
