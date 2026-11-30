@@ -16,7 +16,7 @@ to inject (empty, fixed bytes, or a GREASE ECH body), where
 GREASE values go, and whether a renegotiation_info extension
 replaces the renegotiation SCSV. The fork holds only the shaping
 mechanism (GREASE value generation, per-connection extension
-shuffling bracketed by GREASE extensions, raw extension
+shuffling with one GREASE extension at a random position, raw extension
 encoding); everything that changes between browser versions is
 profile data owned by the caller. The cipher suites and key
 exchange groups a profile assumes must be offered by the

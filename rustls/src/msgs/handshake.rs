@@ -992,11 +992,11 @@ extension_struct! {
         /// Extensions that must appear contiguously.
         pub(crate) contiguous_extensions: Vec<ExtensionType>,
 
-        /// impersonate feature: GREASE extension types to emit as
-        /// the first and last extensions of the ClientHello, for
-        /// Chrome impersonation.  `None` disables the impersonation
-        /// encoding path in `Codec::encode`.
-        pub(crate) grease_extensions: Option<(u16, u16)>,
+        /// impersonate feature: GREASE extension type to emit once,
+        /// at a random position in the ClientHello extension list,
+        /// for Chrome impersonation.  `None` disables the
+        /// impersonation encoding path in `Codec::encode`.
+        pub(crate) grease_extensions: Option<u16>,
 
         /// impersonate feature: raw extensions (type, body) to
         /// merge into the shuffled extension list, for Chrome
@@ -1126,8 +1126,8 @@ impl ClientExtensions<'_> {
 impl<'a> Codec<'a> for ClientExtensions<'a> {
     fn encode(&self, bytes: &mut Vec<u8>) {
         // impersonate feature: Chrome impersonation encoding.
-        // GREASE extensions bracket a uniformly shuffled list of the
-        // typed extensions plus any raw extensions.  Falls back to
+        // A GREASE extension sits at a random position in a uniformly
+        // shuffled list of the typed extensions plus any raw extensions.  Falls back to
         // the stock encoding whenever ECH or PSK extensions are in
         // play (their position is prescribed by the standard).
         #[cfg(feature = "impersonate")]
@@ -1135,7 +1135,7 @@ impl<'a> Codec<'a> for ClientExtensions<'a> {
             && self.encrypted_client_hello.is_none()
             && self.preshared_key_offer.is_none()
         {
-            let (first_grease, last_grease) = self.grease_extensions.unwrap();
+            let grease = self.grease_extensions.unwrap();
             let mut tlvs: Vec<(u16, Vec<u8>)> = Vec::new();
             let mut types = self.order_insensitive_extensions_in_random_order();
             types.extend(&self.contiguous_extensions);
@@ -1157,14 +1157,16 @@ impl<'a> Codec<'a> for ClientExtensions<'a> {
                 let seed = ((self.order_seed as u32) << 16) | (*typ as u32);
                 low_quality_integer_hash(seed)
             });
+            let mut grease_tlv = Vec::new();
+            grease_tlv.extend_from_slice(&grease.to_be_bytes());
+            grease_tlv.extend_from_slice(&[0, 0]);
+            let pos = (low_quality_integer_hash(self.order_seed as u32) as usize)
+                % (tlvs.len() + 1);
+            tlvs.insert(pos, (grease, grease_tlv));
             let body = LengthPrefixedBuffer::new(ListLength::U16, bytes);
-            body.buf.extend_from_slice(&first_grease.to_be_bytes());
-            body.buf.extend_from_slice(&[0, 0]);
             for (_, buf) in &tlvs {
                 body.buf.extend_from_slice(buf);
             }
-            body.buf.extend_from_slice(&last_grease.to_be_bytes());
-            body.buf.extend_from_slice(&[0, 0]);
             return;
         }
 
