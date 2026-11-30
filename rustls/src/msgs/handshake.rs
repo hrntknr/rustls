@@ -1152,26 +1152,17 @@ impl<'a> Codec<'a> for ClientExtensions<'a> {
             && self.preshared_key_offer.is_none()
         {
             let used = self.collect_used();
-            let body = LengthPrefixedBuffer::new(ListLength::U16, bytes);
+            let mut tlvs: Vec<u8> = Vec::new();
             let mut emitted: Vec<u16> = Vec::new();
             for &typ in &self.extension_order {
-                if typ == u16::from(ExtensionType::Padding) && self.pad_hello {
-                    let len = 512usize.saturating_sub(body.buf.len() + 4);
-                    if len > 0 {
-                        body.buf
-                            .extend_from_slice(&typ.to_be_bytes());
-                        body.buf
-                            .extend_from_slice(&(len as u16).to_be_bytes());
-                        body.buf.resize(body.buf.len() + len, 0);
-                    }
-                    emitted.push(typ);
+                if typ == u16::from(ExtensionType::Padding) {
                     continue;
                 }
                 if let Some(&et) = used
                     .iter()
                     .find(|et| u16::from(**et) == typ)
                 {
-                    self.encode_one(et, body.buf);
+                    self.encode_one(et, &mut tlvs);
                     emitted.push(typ);
                     continue;
                 }
@@ -1180,29 +1171,41 @@ impl<'a> Codec<'a> for ClientExtensions<'a> {
                     .iter()
                     .find(|(t, _)| *t == typ)
                 {
-                    body.buf
-                        .extend_from_slice(&typ.to_be_bytes());
-                    body.buf
-                        .extend_from_slice(&(payload.len() as u16).to_be_bytes());
-                    body.buf.extend_from_slice(payload);
+                    tlvs.extend_from_slice(&typ.to_be_bytes());
+                    tlvs.extend_from_slice(&(payload.len() as u16).to_be_bytes());
+                    tlvs.extend_from_slice(payload);
                     emitted.push(typ);
                 }
             }
             for et in used {
                 let typ = u16::from(et);
                 if !emitted.contains(&typ) {
-                    self.encode_one(et, body.buf);
+                    self.encode_one(et, &mut tlvs);
                     emitted.push(typ);
                 }
             }
             for (typ, payload) in &self.raw_extensions {
                 if !emitted.contains(typ) {
-                    body.buf
-                        .extend_from_slice(&typ.to_be_bytes());
-                    body.buf
-                        .extend_from_slice(&(payload.len() as u16).to_be_bytes());
-                    body.buf.extend_from_slice(payload);
+                    tlvs.extend_from_slice(&typ.to_be_bytes());
+                    tlvs.extend_from_slice(&(payload.len() as u16).to_be_bytes());
+                    tlvs.extend_from_slice(payload);
                     emitted.push(*typ);
+                }
+            }
+            let body = LengthPrefixedBuffer::new(ListLength::U16, bytes);
+            body.buf.extend_from_slice(&tlvs);
+            if self.pad_hello
+                && self
+                    .extension_order
+                    .contains(&u16::from(ExtensionType::Padding))
+            {
+                let len = 512usize.saturating_sub(body.buf.len() + 4);
+                if len > 0 {
+                    body.buf
+                        .extend_from_slice(&u16::from(ExtensionType::Padding).to_be_bytes());
+                    body.buf
+                        .extend_from_slice(&(len as u16).to_be_bytes());
+                    body.buf.resize(body.buf.len() + len, 0);
                 }
             }
             return;
